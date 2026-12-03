@@ -2,9 +2,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include <chrono>
 #include <cmath>
-#include <random>
 
 #include "io/Keyboard.h"	// engine input
 #include "io/Mouse.h"
@@ -23,10 +21,17 @@ bool Game::init() {
 
 	ui.init();
 
-	// build a room straight away so the main menu has something to show behind it
+	// build the facility straight away so the main menu has something to show behind it
 	newRound();
 	renderer.setupLights(world);
 	setScreen(GameScreen::MainMenu);
+	updateCursor();					// show the cursor from the very first frame
+
+	// decoding the imported furniture takes a moment: show a dark window meanwhile, not a white one
+	glClearColor(0.01f, 0.01f, 0.012f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glfwSwapBuffers(glfwGetCurrentContext());
+	renderer.preloadModels(world);
 	return true;
 }
 
@@ -36,10 +41,6 @@ void Game::cleanup() {
 }
 
 void Game::newRound() {
-	unsigned int seed = (unsigned int)std::chrono::high_resolution_clock::now().time_since_epoch().count();
-	seed ^= std::random_device{}();
-	puzzleManager.generate(seed);
-
 	world.build(puzzleManager);
 
 	gameState = GameState();
@@ -54,6 +55,7 @@ void Game::newRound() {
 	currentPrompt.clear();
 	flash = 0.0f;
 	exitFade = 0.0f;
+	powerTimer = 0.0f;
 }
 
 // =========================================================================== UI actions
@@ -61,7 +63,7 @@ void Game::newRound() {
 void Game::startNewGame() {
 	newRound();
 	setScreen(GameScreen::Playing);
-	toast("You wake up on a cot. The only door is sealed.");
+	toast("You wake up on a cot. The power is out and the door is sealed.");
 	toast("Find a way out. (E to interact, F for the torch)");
 }
 
@@ -281,6 +283,10 @@ void Game::updatePlaying(float dt, const InputFrame& in) {
 }
 
 void Game::updateWorld(float dt) {
+	puzzleManager.update(dt, gameState);
+	if (gameState.generatorActivated)
+		powerTimer += dt;
+
 	GameContext ctx = context();
 	for (auto& obj : world.interactables)
 		obj->update(dt, ctx);
@@ -296,6 +302,11 @@ void Game::updateWorld(float dt) {
 void Game::processRequests() {
 	for (const auto& m : requests.messages)
 		toast(m);
+
+	if (requests.flashAmount > 0.0f) {
+		flash = (glm::max)(flash, requests.flashAmount);
+		flashColour = requests.flashColour;
+	}
 
 	if (requests.openKeypad && currentScreen == GameScreen::Playing) {
 		keypadLogic.begin(requests.keypadTarget);
@@ -339,10 +350,18 @@ void Game::updateCursor() {
 	bool capture = currentScreen == GameScreen::Playing;
 	ImGuiIO& io = ImGui::GetIO();
 
-	if (capture != cursorCaptured) {
+	// apply on the first call too: the engine starts the window with the cursor disabled
+	if (!cursorModeApplied || capture != cursorCaptured) {
 		GLFWwindow* window = glfwGetCurrentContext();
 		glfwSetInputMode(window, GLFW_CURSOR, capture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+		if (!capture) {
+			// put the pointer in the middle of the window so the menu is easy to find
+			int w = 0, h = 0;
+			glfwGetWindowSize(window, &w, &h);
+			glfwSetCursorPos(window, w * 0.5, h * 0.5);
+		}
 		cursorCaptured = capture;
+		cursorModeApplied = true;
 		lookSuppressFrames = 3;		// ignore the jump when the cursor mode changes
 	}
 
@@ -361,6 +380,7 @@ void Game::renderWorld() {
 	frame.time = clock;
 	frame.shadows = gameSettings.shadows;
 	frame.torchOn = gameSettings.torchOn;
+	frame.power = powerLevel();
 	frame.showColliders = gameSettings.showColliders;
 	frame.fade = (glm::max)(exitFade, currentScreen == GameScreen::Paused ? 0.35f : 0.0f);
 	frame.flash = flash;
@@ -370,9 +390,9 @@ void Game::renderWorld() {
 	frame.projection = glm::perspective(glm::radians(gameSettings.fov), aspect, 0.05f, 60.0f);
 
 	if (currentScreen == GameScreen::MainMenu) {
-		// slow look around the room behind the menu
-		glm::vec3 eye(-0.5f, 1.75f, 4.2f);
-		float yaw = glm::radians(-95.0f + 28.0f * std::sin(clock * 0.12f));
+		// slow look around the security room behind the menu
+		glm::vec3 eye = world.menuEye;
+		float yaw = glm::radians(world.menuYaw + 28.0f * std::sin(clock * 0.12f));
 		float pitch = glm::radians(-9.0f + 3.0f * std::sin(clock * 0.21f));
 		glm::vec3 front(std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch));
 		frame.eye = eye;
@@ -401,15 +421,40 @@ void Game::renderWorld() {
 	renderer.render(scene, world, frame);
 }
 
+float Game::powerLevel() const {
+	if (!gameState.generatorActivated)
+		return 0.0f;
+
+	// the lights stutter on over ~1.6 s, then hold
+	const float t = powerTimer;
+	if (t >= 1.6f)
+		return 1.0f;
+	if (t < 0.15f) return 0.6f;
+	if (t < 0.35f) return 0.0f;
+	if (t < 0.5f)  return 0.8f;
+	if (t < 0.8f)  return 0.1f;
+	return 0.4f + 0.6f * (t - 0.8f) / 0.8f;
+}
+
 std::string Game::objective() const {
 	const GameState& s = gameState;
-	if (s.gameCompleted)        return "You escaped.";
-	if (exitDoorOpen())         return "Get out through the exit corridor.";
-	if (s.exitUnlocked)         return "Open the exit door.";
-	if (s.knowsExitCode)        return "Enter the exit code on the keypad by the door.";
-	if (s.boxOpened)            return "Look inside the lockbox.";
-	if (s.hasKey)               return "Find what the key opens.";
-	if (s.cabinetUnlocked)      return "Take what's inside the cabinet.";
-	if (s.hasReadNote)          return "Work out the cabinet combination.";
-	return "Search the room for clues.";
+	if (s.gameCompleted)                return "You escaped.";
+	if (exitDoorOpen())                 return "Get out through the exit corridor.";
+	if (s.exitDoorUnlocked)             return "Open the exit door.";
+	if (s.generatorActivated) {
+		if (s.knowsCodePart1 && s.knowsCodePart2)
+			return "Enter the override code on the exit keypad.";
+		if (!s.knowsCodePart2)          return "Power is back. Check the generator display.";
+		return "Find the first half of the exit code.";
+	}
+	if (s.generatorAccessUnlocked)      return "Throw the generator switches in the right order.";
+	if (s.hasStorageKey)                return "Use the key on the generator control panel.";
+	if (s.storageCabinetUnlocked)       return "Take the key from the storage cabinet.";
+	if (s.securityDoorUnlocked) {
+		if (s.hasInspectedBoard || s.hasReadNote)
+			return "Open the storage cabinet (code on the indicator board).";
+		return "Explore the facility.";
+	}
+	if (s.hasReadNote)                  return "Release the door at the security terminal.";
+	return "Search the security room for a way out.";
 }

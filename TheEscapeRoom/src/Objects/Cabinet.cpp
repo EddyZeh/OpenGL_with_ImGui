@@ -10,23 +10,23 @@ Cabinet::Cabinet(const Collision::AABB& body, Door& door, int statusLightProp)
 
 bool Cabinet::canTarget(const GameContext& ctx) const {
 	// while the key is inside and the door is open, let the ray reach the key instead
-	if (cabinetDoor.isOpeningOrOpen() && !ctx.state.hasKey)
+	if (cabinetDoor.isOpeningOrOpen() && !ctx.state.hasStorageKey)
 		return false;
 	return true;
 }
 
 std::string Cabinet::prompt(const GameContext& ctx) const {
-	if (!ctx.state.cabinetUnlocked)
+	if (!ctx.state.storageCabinetUnlocked)
 		return "Press E to use the cabinet keypad";
 	return "Press E to inspect cabinet";
 }
 
 void Cabinet::interact(GameContext& ctx) {
-	if (!ctx.state.cabinetUnlocked) {
+	if (!ctx.state.storageCabinetUnlocked) {
 		ctx.ui.keypad(KeypadTarget::Cabinet);
 		return;
 	}
-	if (ctx.state.hasKey)
+	if (ctx.state.hasStorageKey)
 		ctx.ui.message("The cabinet is empty now.");
 }
 
@@ -37,7 +37,7 @@ Collision::AABB Cabinet::bounds(const GameContext& ctx) const {
 
 void Cabinet::update(float dt, GameContext& ctx) {
 	// the door reacts to the game state, it never decides to open by itself
-	if (ctx.state.cabinetUnlocked && cabinetDoor.isLocked()) {
+	if (ctx.state.storageCabinetUnlocked && cabinetDoor.isLocked()) {
 		cabinetDoor.unlock();
 		cabinetDoor.open();
 		ctx.ui.message("*click* The cabinet door swings open.");
@@ -45,7 +45,7 @@ void Cabinet::update(float dt, GameContext& ctx) {
 
 	if (statusLight >= 0) {
 		Surface& s = ctx.level.props[statusLight].surface;
-		if (ctx.state.cabinetUnlocked) {
+		if (ctx.state.storageCabinetUnlocked) {
 			s = Surface::glow(glm::vec3(0.1f, 1.0f, 0.3f), 1.2f);
 		}
 		else {

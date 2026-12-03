@@ -5,8 +5,8 @@
 #include "Door.h"
 
 /*
-	Locked metal cabinet (area B). Using it opens the keypad; once the PuzzleManager
-	accepts the code the door swings open and the key inside becomes reachable.
+	Locked metal cabinet in the storage room. Using it opens the keypad; once the PuzzleManager
+	accepts the code the door swings open and the generator key inside becomes reachable.
 */
 class Cabinet : public Interactable {
 public:

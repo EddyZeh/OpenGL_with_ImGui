@@ -8,6 +8,8 @@
 
 #include "memory/ResourceManager.h"	// engine
 
+#include "ModelLoader.h"
+
 namespace {
 	// mostly steady with a short stutter every few seconds
 	float fluorescent(float t) {
@@ -20,6 +22,31 @@ namespace {
 	float pulse(float t) {
 		float s = 0.5f + 0.5f * std::sin(t * 2.4f);
 		return 0.3f + 0.7f * s * s;
+	}
+
+	// a tube on its last legs: long dark gaps and stutters
+	float failing(float t) {
+		float a = std::sin(t * 1.7f) + std::sin(t * 4.3f + 1.0f) * 0.6f;
+		if (a < -0.7f)
+			return 0.08f;
+		if (a < -0.4f)
+			return (std::sin(t * 61.0f) > 0.0f) ? 1.0f : 0.15f;
+		return 0.9f + 0.1f * std::sin(t * 37.0f);
+	}
+
+	float flickerValue(Flicker f, float t) {
+		switch (f) {
+		case Flicker::Fluorescent: return fluorescent(t);
+		case Flicker::Failing:     return failing(t);
+		case Flicker::Pulse:       return pulse(t);
+		default:                   return 1.0f;
+		}
+	}
+
+	bool overlaps(const Collision::AABB& a, const Collision::AABB& b) {
+		return a.min.x <= b.max.x && a.max.x >= b.min.x &&
+			a.min.y <= b.max.y && a.max.y >= b.min.y &&
+			a.min.z <= b.max.z && a.max.z >= b.min.z;
 	}
 
 	bool startsWith(const std::string& s, const std::string& prefix) {
@@ -136,27 +163,43 @@ Texture WorldRenderer::solidTexture(unsigned char r, unsigned char g, unsigned c
 // =========================================================================== per frame
 
 void WorldRenderer::updateLights(Level& level, const FrameParams& frame, std::vector<float>& emissiveScale) {
-	emissiveScale.assign(level.props.size(), 1.0f);
+	const float p = glm::clamp(frame.power, 0.0f, 1.0f);
+	const float emergency = pulse(frame.time);
+
+	// fixtures, screens and beacons that change with the power state
+	emissiveScale.resize(level.props.size());
+	for (size_t i = 0; i < level.props.size(); i++) {
+		const Prop& prop = level.props[i];
+		float off = prop.glowOff * (prop.pulseOff ? emergency : 1.0f);
+		emissiveScale[i] = off + (prop.glowOn - off) * p;
+	}
 
 	for (size_t i = 0; i < pointLights.size() && i < level.lights.size(); i++) {
 		const LevelLight& l = level.lights[i];
-		float k = 1.0f;
-		if (l.flicker == Flicker::Fluorescent)
-			k = fluorescent(frame.time);
-		else if (l.flicker == Flicker::Pulse)
-			k = pulse(frame.time);
+		const float kOn = flickerValue(l.flicker, frame.time);
 
 		PointLight& pl = pointLights[i];
 		pl.position = l.position;
-		pl.ambient = l.ambient;
-		pl.diffuse = l.diffuse * k;
-		pl.specular = l.specular * k;
 		pl.k0 = l.k0;
 		pl.k1 = l.k1;
 		pl.k2 = l.k2;
 
+		float fixture = kOn;
+		if (l.powered) {
+			const float kOff = flickerValue(l.offFlicker, frame.time);
+			pl.ambient = glm::mix(l.offAmbient, l.ambient, p);
+			pl.diffuse = glm::mix(l.offDiffuse * kOff, l.diffuse * kOn, p);
+			pl.specular = l.specular * kOn * p + l.specular * 0.3f * kOff * (1.0f - p);
+			fixture = glm::mix(kOff, kOn, p);
+		}
+		else {
+			pl.ambient = l.ambient;
+			pl.diffuse = l.diffuse * kOn;
+			pl.specular = l.specular * kOn;
+		}
+
 		if (l.fixtureProp >= 0 && l.fixtureProp < (int)emissiveScale.size())
-			emissiveScale[l.fixtureProp] = k;
+			emissiveScale[l.fixtureProp] *= fixture;
 	}
 
 	// torch held slightly right of and below the eye, aimed at the crosshair
@@ -179,9 +222,13 @@ void WorldRenderer::render(Scene& scene, Level& level, const FrameParams& frame)
 
 	// ---- 1st pass: shadow maps -----------------------------------------------------------
 	if (frame.shadows) {
-		for (size_t i = 0; i < pointLights.size(); i++)
-			if (pointShadow[i])
-				pointLights[i].renderShadowPass(*pointDepthShader, *this);
+		for (size_t i = 0; i < pointLights.size(); i++) {
+			if (!pointShadow[i])
+				continue;
+			shadowRegion = (i < level.lights.size()) ? &level.lights[i].region : nullptr;
+			pointLights[i].renderShadowPass(*pointDepthShader, *this);
+		}
+		shadowRegion = nullptr;
 
 		if (frame.torchOn)
 			torch.renderShadowPass(*planarDepthShader, *this);
@@ -207,8 +254,13 @@ void WorldRenderer::render(Scene& scene, Level& level, const FrameParams& frame)
 
 	shader.setInt("noPointLights", (int)pointLights.size());
 	for (int i = 0; i < (int)pointLights.size(); i++) {
-		shader.setBool("pointCastsShadow[" + std::to_string(i) + "]", pointShadow[i]);
+		const std::string idx = "[" + std::to_string(i) + "]";
+		shader.setBool("pointCastsShadow" + idx, pointShadow[i]);
 		pointLights[i].render(shader, i);
+		if (i < (int)level.lights.size()) {
+			shader.set3Float("pointRegionMin" + idx, level.lights[i].region.min);
+			shader.set3Float("pointRegionMax" + idx, level.lights[i].region.max);
+		}
 	}
 
 	shader.setInt("noSpotLights", frame.torchOn ? 1 : 0);
@@ -216,7 +268,7 @@ void WorldRenderer::render(Scene& scene, Level& level, const FrameParams& frame)
 		torch.render(shader, 0);
 
 	drawProps(shader, level, &frame, &emissiveScale, false);
-	drawModels(shader, level, false);
+	drawModels(shader, level, &frame, false);
 
 	if (frame.showColliders)
 		drawDebug(level, frame);
@@ -240,7 +292,7 @@ void WorldRenderer::renderShadowCasters(Shader& depthShader) {
 	glDisable(GL_CULL_FACE);
 	depthShader.setBool("instanced", false);
 	drawProps(depthShader, *currentLevel, nullptr, nullptr, true);
-	drawModels(depthShader, *currentLevel, true);
+	drawModels(depthShader, *currentLevel, nullptr, true);
 }
 
 void WorldRenderer::applySurface(Shader& shader, const Surface& s, float emissiveScale) {
@@ -270,9 +322,11 @@ void WorldRenderer::applySurface(Shader& shader, const Surface& s, float emissiv
 void WorldRenderer::drawProps(Shader& shader, Level& level, const FrameParams* frame,
 	const std::vector<float>* emissiveScale, bool shadowPass) {
 
+	// a group's primitives are hidden only once its model has actually loaded
 	std::set<std::string> replaced;
 	for (const auto& slot : level.modelSlots)
-		replaced.insert(slot.group);
+		if (getModel(slot))
+			replaced.insert(slot.group);
 
 	float highlight = 0.0f;
 	if (frame && !frame->highlightGroup.empty())
@@ -285,6 +339,8 @@ void WorldRenderer::drawProps(Shader& shader, Level& level, const FrameParams* f
 		if (shadowPass && !p.castsShadow)
 			continue;
 		if (!replaced.empty() && replaced.count(p.group))
+			continue;
+		if (shadowPass && shadowRegion && !overlaps(Collision::transformUnitCube(p.transform), *shadowRegion))
 			continue;
 
 		shader.setMat4("model", p.transform);
@@ -300,7 +356,11 @@ void WorldRenderer::drawProps(Shader& shader, Level& level, const FrameParams* f
 	}
 }
 
-void WorldRenderer::drawModels(Shader& shader, Level& level, bool shadowPass) {
+void WorldRenderer::drawModels(Shader& shader, Level& level, const FrameParams* frame, bool shadowPass) {
+	float highlight = 0.0f;
+	if (frame && !frame->highlightGroup.empty())
+		highlight = 0.55f + 0.45f * std::sin(frame->time * 5.0f);
+
 	for (const auto& slot : level.modelSlots) {
 		// hide the model when every primitive of its group is hidden (e.g. the key was taken)
 		bool anyVisible = false, anyProp = false;
@@ -314,10 +374,18 @@ void WorldRenderer::drawModels(Shader& shader, Level& level, bool shadowPass) {
 			continue;
 
 		Model* model = getModel(slot);
-		if (!model || model->meshes.empty())
+		if (!model)
 			continue;
 
-		shader.setMat4("model", level.anchor(slot.group) * slot.local);
+		const glm::mat4 world = level.anchor(slot.group) * slot.local;
+		if (shadowPass && shadowRegion) {
+			// cheap cull: the anchor position against the light's room
+			glm::vec3 at(world[3]);
+			if (!overlaps(Collision::AABB(at - glm::vec3(1.0f), at + glm::vec3(1.0f)), *shadowRegion))
+				continue;
+		}
+
+		shader.setMat4("model", world);
 
 		if (!shadowPass) {
 			shader.set3Float("material.diffuseColor", glm::vec3(1.0f));
@@ -326,7 +394,8 @@ void WorldRenderer::drawModels(Shader& shader, Level& level, bool shadowPass) {
 			shader.setBool("worldUV", false);
 			shader.set2Float("uvScale", glm::vec2(1.0f));
 			shader.set3Float("emissive", glm::vec3(0.0f));
-			shader.setFloat("highlight", 0.0f);
+			bool lit = frame && startsWith(slot.group, frame->highlightGroup);
+			shader.setFloat("highlight", lit ? highlight : 0.0f);
 			glActiveTexture(GL_TEXTURE1);
 			greyTexture.bind();
 			glActiveTexture(GL_TEXTURE0);
@@ -342,14 +411,13 @@ void WorldRenderer::drawModels(Shader& shader, Level& level, bool shadowPass) {
 Model* WorldRenderer::getModel(const ModelSlot& slot) {
 	auto it = modelCache.find(slot.path);
 	if (it != modelCache.end())
-		return it->second.get();
+		return (it->second && !it->second->meshes.empty()) ? it->second.get() : nullptr;
 
 	std::unique_ptr<Model> model(new Model(glm::vec3(0.0f), glm::vec3(1.0f), slot.noTex));
-	model->loadModel(ResourceManager::getModelPath(slot.path));
-	if (model->meshes.empty())
-		std::cout << "[EscapeRoom] model '" << slot.path << "' has no meshes; keeping the placeholder hidden" << std::endl;
+	if (!ModelLoader::load(*model, ResourceManager::getModelPath(slot.path)))
+		std::cout << "[EscapeRoom] model '" << slot.path << "' not available; keeping the placeholder" << std::endl;
 
-	Model* raw = model.get();
+	Model* raw = model->meshes.empty() ? nullptr : model.get();
 	modelCache[slot.path] = std::move(model);
 	return raw;
 }
@@ -383,14 +451,21 @@ void WorldRenderer::drawDebug(Level& level, const FrameParams& frame) {
 	shader.setBool("unlit", false);
 }
 
+void WorldRenderer::preloadModels(const Level& level) {
+	for (const auto& slot : level.modelSlots)
+		getModel(slot);
+}
+
 // =========================================================================== cleanup
 
 void WorldRenderer::cleanup() {
 	if (!initialised)
 		return;
 
-	for (auto& kv : modelCache)
+	for (auto& kv : modelCache) {
 		kv.second->cleanup();
+		ModelLoader::releaseTextures(*kv.second);
+	}
 	modelCache.clear();
 
 	for (auto& pl : pointLights)

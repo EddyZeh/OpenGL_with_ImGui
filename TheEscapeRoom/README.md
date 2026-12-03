@@ -1,48 +1,38 @@
 # The Escape Room
 
 A small first-person puzzle game built on the **Graphics Engine** in this repository
-(`../src`). This project implements the plan in *The Escape Room - Project Plan*:
-one room, one key, one code puzzle, one exit, and an ending.
+(`../src`). It follows `../the_escape_room_recommended_design.md`: four small connected rooms
+in one continuous facility, three puzzle mechanics (code entry, a key, a switch sequence) and a
+final keypad that combines clues from across the level.
 
-The room is built entirely from **placeholder primitives** (boxes, spheres, cylinders).
-Each object belongs to a named group, and any group can be swapped for an imported model
-later without touching gameplay, collision or interaction.
+The level is built from primitives (boxes, spheres, cylinders); the furniture uses imported
+models from the engine's `src/assets/models` folder.
 
 ---
 
-## Building (Visual Studio 2022)
+## Building (Visual Studio 2022+)
 
 1. Open `Graphics Engine.sln` (the project has been added to it) or `TheEscapeRoom/TheEscapeRoom.sln`.
 2. Tell the project where **GLFW** and **Assimp** live by editing `TheEscapeRoom/Dependencies.props`
-   (or set a `DEPS_DIR` environment variable). Use the same copies as the Graphics Engine project.
-
-   | Macro                 | Default                         |
-   |-----------------------|---------------------------------|
-   | `DEPS_DIR`            | `C:\OpenGL`                     |
-   | `GLFW_INCLUDE_DIR`    | `$(DEPS_DIR)\include`           |
-   | `GLFW_LIB_DIR` / `GLFW_LIB` | `$(DEPS_DIR)\lib` / `glfw3.lib` |
-   | `ASSIMP_INCLUDE_DIR`  | `$(DEPS_DIR)\include`           |
-   | `ASSIMP_LIB_DIR` / `ASSIMP_LIB` | `$(DEPS_DIR)\lib` / `assimp-vc143-mt.lib` |
-   | `ASSIMP_BIN_DIR`      | `$(DEPS_DIR)\bin` (DLL copied next to the exe) |
-
-   Dear ImGui (1.91.9, matching the engine's back ends), GLAD (GL 3.3 core), GLM and
-   stb_image are bundled in `vendor/`, so nothing else is needed.
-   With vcpkg instead: `vcpkg install glfw3 assimp`, run `vcpkg integrate install`, and set
-   `GLFW_LIB` to `glfw3dll.lib` and `ASSIMP_LIB` to the name vcpkg installed.
+   (vcpkg by default, or set `USE_VCPKG=false` and a `DEPS_DIR` folder with `include\`, `lib\`, `bin\`).
+   Dear ImGui (1.91.9), GLAD (GL 3.3 core), GLM and stb_image are bundled in `vendor/`.
 3. Set **TheEscapeRoom** as the startup project, pick **x64**, build and run.
 
-The post-build step copies the engine's shaders + textures and this project's shaders + fonts
-next to the executable (`bin\x64\<Config>\`), because the engine resolves all asset paths
-relative to the `.exe`.
+The post-build step copies, next to the executable (`bin\x64\<Config>\`):
+
+- the engine's shaders + textures and this project's shaders + fonts;
+- the five furniture models the level uses, from `..\src\assets\models` (~135 MB):
+  `dining_chair_02_4k.gltf`, `industrial_storage_cart_4k.gltf`, `metal_jerrycan_green_4k.gltf`,
+  `oil_tin_4k.gltf`, `wooden_broom_4k.gltf`.
 
 The game compiles the engine's `.cpp` files directly from `../src` (everything except the
-engine's `main.cpp`), so engine fixes are shared by both projects.
+engine's `main.cpp`). Nothing in the engine is modified by this project.
 
 ---
 
 ## How to play
 
-You wake up in a sealed underground room. Everything you need is inside it.
+You wake up in the security room of a sealed underground facility. The power is out.
 
 | Action | Keys |
 |---|---|
@@ -55,17 +45,45 @@ You wake up in a sealed underground room. Everything you need is inside it.
 | Debug panel / collision boxes | F1 / F2 |
 | Gamepad | Left stick move, right stick look, A interact, Start pause |
 
-Puzzle chain (codes are randomised every game):
+### Level
 
 ```
-Note on the desk ──> explains the clue board
-Clue board ───────> count the lit lights per row (red, green, blue, yellow) = cabinet code
-Cabinet keypad ───> cabinet opens ──> brass key
-Key ──────────────> lockbox on the table ──> card with the exit code
-Exit keypad ──────> door unlocks ──> press E on the door ──> walk out through the corridor
+ z=-7  +--------------------------+---------------------------+
+       | 2 STORAGE                | 3 GENERATOR               |
+       |  workbench   [cabinet]   |        [panel+switches]   |
+       | carts            clue    |   generator    procedure  |
+       |                  board   |                           |
+ z= 0  +-------[D]----------------+------------[D]------------+
+       |                    HALLWAY                           |
+ z=2.5 +----------[D]-------------+------------[D]------------+
+       | 1 SECURITY               | 4 EXIT                    |
+       | desk+terminal            |                  keypad  [EXIT]==> corridor
+       |  chair     lockers       |                           |
+       |          cot (spawn)     |                           |
+ z=8.5 +--------------------------+---------------------------+
+      x=-6                       x=2                        x=10
 ```
 
-Main menu options: **Timed mode** (3-15 minute lockdown countdown, with a game-over screen),
+### Puzzle chain
+
+```
+1 Security   security log ─────> explains everything below
+             terminal ─────────> releases the security door + exit code digits 1-2
+2 Storage    indicator board ──> count lit lights per row (red, green, blue, yellow) = cabinet code
+             cabinet keypad ───> cabinet opens ──> generator key G-3
+3 Generator  key ──────────────> control panel cover opens
+             procedure sheet ──> switch order (fuel pump, coolant, ignition)
+             switches ─────────> POWER RESTORED: lights come on, exit keypad wakes up
+             generator display > exit code digits 3-4
+4 Exit       notice ───────────> how the override code is put together
+             exit keypad ──────> door unlocks ──> E on the door ──> walk out
+```
+
+Solutions are fixed (the design avoids randomised puzzles). Solved puzzles stay solved, the
+player can backtrack freely, and a wrong switch order trips the breaker and resets the switches.
+Restart (pause menu or end screen) rebuilds the level and resets every puzzle.
+
+Main menu options: **Timed mode** (5-25 minute lockdown countdown, with a game-over screen),
 mouse sensitivity, FOV, invert Y, head bob, shadows.
 
 ---
@@ -77,75 +95,88 @@ TheEscapeRoom/
 ├── src/
 │   ├── main.cpp                    window + ImGui front end (engine Scene), main loop
 │   ├── Game/
-│   │   ├── Game.h/.cpp             game loop, screens, input routing, win / lose
-│   │   ├── GameState.h             progression flags, timer
-│   │   ├── GameContext.h           what objects may read / change; UI requests
-│   │   └── Level.h/.cpp            the room: props, colliders, lights, interactables
+│   │   ├── Game.h/.cpp             game loop, screens, input routing, cursor, power-up, win / lose
+│   │   ├── GameState.h             progression flags for all four rooms, timer
+│   │   ├── GameContext.h           what objects may read / change; UI requests (windows, toasts, flash)
+│   │   └── Level.h/.cpp            the facility: walls, doors, props, colliders, lights, interactables
 │   ├── Player/Player.h/.cpp        FPS controller with AABB collision (engine Camera for looking)
 │   ├── Interaction/
 │   │   ├── Interactable.h          common interface (canTarget / prompt / interact / bounds)
 │   │   └── InteractionSystem.*     ray cast from the view centre, max range, occlusion
-│   ├── Puzzles/PuzzleManager.*     codes, clue generation, every unlock rule
-│   ├── Objects/                    Door (hinged, lock state), Cabinet, Key, LockBox,
-│   │                               Readable notes, ClueBoard, Keypad (+ exit panel), ExitDoor
+│   ├── Puzzles/PuzzleManager.*     codes, clue data, switch order, every unlock rule
+│   ├── Objects/
+│   │   ├── Door.*                  hinged panel: Locked -> Closed -> Opening -> Open, collider follows
+│   │   ├── FacilityDoor.*          room doors + exit door (lock condition from the game state)
+│   │   ├── Cabinet.*, Key.*        storage cabinet with keypad, the generator key
+│   │   ├── ClueBoard.*             storage indicator board
+│   │   ├── Generator.*             locked control panel cover, the three lever switches
+│   │   ├── Keypad.*                keypad logic + exit keypad panel (dead without power)
+│   │   ├── Note.*                  readable notes / notices
+│   │   └── Terminal.*              one-off scripted objects (security terminal, generator display)
 │   ├── Rendering/
-│   │   ├── Prop.h                  placeholder primitive + surface description
+│   │   ├── Prop.h                  placeholder primitive + surface (+ glow before / after power)
 │   │   ├── Primitives.*            cube / sphere / cylinder meshes (engine Mesh)
-│   │   └── WorldRenderer.*         draws the level with the engine's lights, shadow maps,
-│   │                               Model loader and PostProcessor
-│   └── UI/GameUI.*                 all ImGui screens: menu, HUD, keypad, note, pause, victory
-├── shaders/                        room.vert/.frag (lighting), post.frag (vignette, grain, fades)
-├── assets/fonts, assets/models     fonts (Roboto, Cousine); put your models here
+│   │   ├── ModelLoader.*           imported models -> engine Model (see below)
+│   │   └── WorldRenderer.*         lights, shadow maps, props, models, post-processing
+│   └── UI/GameUI.*                 all ImGui screens: menu, HUD, keypad, reader, pause, victory
+├── shaders/                        room.vert/.frag (lighting + per-room light regions), post.frag
+├── assets/fonts                    fonts (Roboto, Cousine)
 └── vendor/                         imgui core, glad, glm, stb_image
 ```
 
-Engine pieces reused: `Scene` (window, input callbacks, ImGui front end, view/projection uniforms),
-`Camera`, `Keyboard`/`Mouse`/`Joystick`, `Shader`, `Texture`, `Mesh`, `Model` (Assimp),
-`PointLight`/`SpotLight` + their shadow maps, `PostProcessor`, `ResourceManager`/`Paths`,
-and the engine's depth shaders.
-
-Added to the engine (header-only, does not affect the Graphics Engine project):
-`src/physics/collision.hpp` - AABB, ray-vs-AABB slab test, transformed bounds, XZ penetration.
+Engine pieces reused: `Scene`, `Camera`, `Keyboard`/`Mouse`/`Joystick`, `Shader`, `Texture`, `Mesh`,
+`Model`, `PointLight`/`SpotLight` + their shadow maps, `PostProcessor`, `ResourceManager`/`Paths`,
+`physics/collision.hpp` and the engine's depth shaders.
 
 ---
 
-## Replacing placeholders with models
+## Lighting and power
 
-Every placeholder group has an **anchor** (its placement in the room). In
-`Level::applyModelReplacements()` (bottom of `src/Game/Level.cpp`):
+- Eight point lights: one main light per room (four with shadow maps), a desk lamp, two hallway
+  lights and the exit corridor. Each light has a **region** (its room); the shader ignores a light
+  outside its region, so lights without shadow maps never bleed through walls. Shadow passes only
+  draw the props inside the light's room.
+- Lights wired to the generator (`LevelLight::powered`) use red emergency / failing values until
+  the generator runs, then stutter on over ~1.6 s. Emissive props (light tubes, beacons, screens)
+  follow the same switch through `Prop::glowOff` / `glowOn` / `pulseOff`.
+- The torch (F) is the engine's spot light with its own shadow map.
+
+---
+
+## Imported models
+
+`Level::placeChair / placeCart / placeJerrycan / placeOilTin / placeBroom` build a primitive
+placeholder and its collider, then swap the visual for a model:
 
 ```cpp
-// model is drawn at anchor("desk") * local; the desk's primitives are hidden,
-// its collider and interaction volume stay exactly as they are
-replaceWithModel("desk", "desk/scene.gltf", glm::scale(glm::mat4(1.0f), glm::vec3(0.01f)));
+setAnchor(group, placement(pos, yawDegrees));
+...placeholder primitives in anchor space, collider...
+replaceWithModel(group, "dining_chair_02_4k.gltf/dining_chair_02_4k.gltf");
 ```
 
-Paths are relative to `assets/models` next to the exe: drop models in `TheEscapeRoom/assets/models/`
-(copied by the post-build step). Moving parts work too: a door's anchor is its hinge, the key's
-anchor spins with it, and a model hides automatically when its group is hidden (the key is taken).
+Set `USE_IMPORTED_MODELS = false` at the top of `Level.cpp` to play with placeholders only. If a
+model file is missing or fails to load, its placeholder stays visible.
 
-Group names: `desk`, `chair`, `desk_lamp`, `desk_clutter`, `note`, `cabinet`, `cabinet_door`, `key`,
-`table`, `table_clutter`, `lockbox_body`, `lockbox` (lid), `exit_card`, `clueboard`, `exit_door`,
-`exit_keypad`, `cot`, `backpack`, `barrels`, `crates`, `pipes`, `ceiling_lamp`, `room`, `corridor`.
+`Rendering/ModelLoader` loads them into an engine `Model` instead of `Model::loadModel` because the
+Poly Haven assets have 4k textures: it bakes node transforms (glTF appears Y-up in metres as
+authored), uploads each image **once per model** (the jerrycan's five meshes share one material),
+and box-filters textures down to 1024² (~4 MB of video memory each instead of ~85 MB).
+Only the diffuse / base colour map is used.
 
-A working example is included: set `USE_IMPORTED_MODELS = true` near the top of `Level.cpp` and
-`COPY_ENGINE_MODELS` to `true` in `Dependencies.props` to replace the backpack placeholder with the
-engine's `survival_guitar_backpack` model. Note that the engine's `Model` loader ignores node
-transforms, so glTF files exported Z-up need the -90° X rotation used in that example.
+Models are Poly Haven assets (CC0). Check the licence of anything else you add.
 
 ---
 
 ## Notes
 
-- **Collision**: the player is a 0.5 × 1.75 × 0.5 m box resolved per axis in ≤5 cm sub-steps
-  (no tunnelling on frame spikes), plus a push-out step so a swinging door never traps you.
-  Press F2 to see every collider (green), interaction volume (yellow) and the exit trigger (blue).
-- **Interaction**: ray from the screen centre, 2.3 m range, nearest hit wins; walls and the
-  closed exit door block the ray.
-- **Doors**: `Locked → Closed → Opening → Open`. The visual transform and the collider both
-  come from the same hinge angle, so an open door never leaves an invisible wall behind.
-- One small engine fix was made in `src/graphics/model.cpp`: texture de-duplication compared the
-  stored full path with the relative name, so it never matched and multi-mesh models re-uploaded
-  the same texture once per mesh.
+- **Cursor**: the engine's `Scene::init()` disables the cursor. `Game` applies the cursor mode on
+  its first update (and before the model preload), so the menu cursor is visible at launch.
+- **Collision**: the player is a 0.5 × 1.75 × 0.5 m box resolved per axis in ≤5 cm sub-steps, plus
+  a push-out step so a swinging door never traps you. F2 shows every collider (green), interaction
+  volume (yellow) and the exit trigger (blue).
+- **Interaction**: ray from the screen centre, 2.3 m range, nearest hit wins; walls and closed doors
+  block the ray.
+- **Doors**: the visual transform and the collider both come from the same hinge angle, so an open
+  door never leaves an invisible wall behind.
 - Quick key taps are read through ImGui's input queue, because the engine's
   `Keyboard::keyWentDown` misses a press and release that happen within the same frame.

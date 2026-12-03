@@ -54,7 +54,7 @@ int main() {
 		float dt = now - lastFrame;
 		lastFrame = now;
 		if (dt > 0.1f)
-			dt = 0.1f;		// e.g. after dragging the window: never take one huge step
+			dt = 0.1f;
 
 		scene.frontendNewFrame();	// ImGui new frame
 		game->frame(dt);			// input -> update -> render 3D -> build UI

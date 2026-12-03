@@ -74,6 +74,11 @@ struct Prop {
 
 	bool visible = true;
 	bool castsShadow = true;
+
+	// emissive strength before / after the generator restores power (fixtures, screens, beacons)
+	float glowOff = 1.0f;
+	float glowOn = 1.0f;
+	bool pulseOff = false;		// slow emergency pulse while the facility has no power
 };
 
 // helpers for building transforms

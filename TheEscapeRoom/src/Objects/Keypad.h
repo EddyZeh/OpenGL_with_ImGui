@@ -47,8 +47,8 @@ private:
 };
 
 /*
-	The physical keypad next to the exit door: opens the keypad UI and shows
-	red / green status depending on the game state.
+	The physical keypad next to the exit door: dead until the generator restores power,
+	then opens the keypad UI and shows red / green status depending on the game state.
 */
 class ExitKeypadPanel : public Interactable {
 public:

@@ -34,6 +34,7 @@ struct FrameParams {
 
 	bool torchOn = true;
 	bool shadows = true;
+	float power = 0.0f;				// 0 = emergency lighting, 1 = generator running
 	std::string highlightGroup;		// props whose group starts with this are highlighted
 	float time = 0.0f;
 
@@ -50,6 +51,7 @@ class WorldRenderer {
 public:
 	bool init();
 	void setupLights(const Level& level);
+	void preloadModels(const Level& level);		// load every imported model now, not on first sight
 	void render(Scene& scene, Level& level, const FrameParams& frame);
 	void cleanup();
 
@@ -79,16 +81,17 @@ private:
 	std::map<std::string, std::unique_ptr<Model>> modelCache;
 
 	Level* currentLevel = nullptr;
+	const Collision::AABB* shadowRegion = nullptr;	// cull shadow casters to the light's room
 	int lastDrawCalls = 0;
 	bool initialised = false;
 
 	void updateLights(Level& level, const FrameParams& frame, std::vector<float>& emissiveScale);
 	void drawProps(Shader& shader, Level& level, const FrameParams* frame,
 		const std::vector<float>* emissiveScale, bool shadowPass);
-	void drawModels(Shader& shader, Level& level, bool shadowPass);
+	void drawModels(Shader& shader, Level& level, const FrameParams* frame, bool shadowPass);
 	void drawDebug(Level& level, const FrameParams& frame);
 	void applySurface(Shader& shader, const Surface& s, float emissiveScale);
-	Model* getModel(const ModelSlot& slot);
+	Model* getModel(const ModelSlot& slot);		// nullptr if the model failed to load
 
 	static Texture solidTexture(unsigned char r, unsigned char g, unsigned char b);
 };

@@ -26,14 +26,14 @@ std::string Key::prompt(const GameContext& ctx) const {
 }
 
 void Key::interact(GameContext& ctx) {
-	if (ctx.state.hasKey)
+	if (ctx.state.hasStorageKey)
 		return;		// cannot be collected twice
 
-	ctx.state.hasKey = true;
+	ctx.state.hasStorageKey = true;
 	for (const auto& p : pieces)
 		ctx.level.props[p.prop].visible = false;
 
-	ctx.ui.message("Picked up: small brass key");
+	ctx.ui.message("Picked up: generator key (KEY G-3)");
 }
 
 Collision::AABB Key::bounds(const GameContext& ctx) const {
@@ -42,7 +42,7 @@ Collision::AABB Key::bounds(const GameContext& ctx) const {
 }
 
 void Key::update(float dt, GameContext& ctx) {
-	if (ctx.state.hasKey)
+	if (ctx.state.hasStorageKey)
 		return;
 
 	// slow spin + bob so it catches the eye when the cabinet opens

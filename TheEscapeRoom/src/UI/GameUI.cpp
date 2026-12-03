@@ -175,9 +175,10 @@ void GameUI::drawMainMenu(Game& game) {
 	ImGui::TextDisabled("PROJECT LOCKDOWN");
 	ImGui::Spacing();
 	ImGui::PushTextWrapPos(width - 30.0f);
-	ImGui::TextUnformatted("You wake up inside a small, abandoned underground facility. "
-		"The main exit is sealed and the security system wants a code. "
-		"Everything you need is somewhere in this room.");
+	ImGui::TextUnformatted("You wake up inside an abandoned underground facility. The power is out, "
+		"every door is sealed and the exit wants an override code. "
+		"Work your way through the security, storage and generator rooms, "
+		"restore the power and get out.");
 	ImGui::PopTextWrapPos();
 	ImGui::Spacing();
 	ImGui::Separator();
@@ -192,7 +193,7 @@ void GameUI::drawMainMenu(Game& game) {
 	if (s.timed) {
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(170.0f);
-		ImGui::SliderInt("##limit", &s.timeLimitMinutes, 3, 15, "%d minutes");
+		ImGui::SliderInt("##limit", &s.timeLimitMinutes, 5, 25, "%d minutes");
 	}
 
 	if (ImGui::CollapsingHeader("Controls")) {
@@ -265,6 +266,11 @@ void GameUI::drawHUD(Game& game) {
 	// ---- objective (top left) -------------------------------------------------------------
 	shadowText(dl, smallFont, 15.0f, ImVec2(24, 20), AMBER32, "OBJECTIVE");
 	shadowText(dl, bodyFont, 20.0f, ImVec2(24, 40), WHITE, game.objective().c_str());
+	{
+		const std::string where = game.location();
+		if (!where.empty())
+			shadowText(dl, smallFont, 15.0f, ImVec2(24, 68), GREY, where.c_str());
+	}
 
 	// ---- timer (top right) -----------------------------------------------------------------
 	{
@@ -289,18 +295,22 @@ void GameUI::drawHUD(Game& game) {
 	// ---- inventory (bottom left) -------------------------------------------------------------
 	{
 		float x = 24.0f, y = size.y - 128.0f;
-		dl->AddRectFilled(ImVec2(x - 10, y - 10), ImVec2(x + 250, y + 104), IM_COL32(0, 0, 0, 120), 6.0f);
+		dl->AddRectFilled(ImVec2(x - 10, y - 10), ImVec2(x + 270, y + 104), IM_COL32(0, 0, 0, 120), 6.0f);
 		shadowText(dl, smallFont, 15.0f, ImVec2(x, y), AMBER32, "INVENTORY");
 
-		std::string key = st.hasKey ? (st.boxOpened ? "Key: Used" : "Key: Collected") : "Key: Not found";
-		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 22), st.hasKey ? GREEN32 : WHITE, key.c_str());
+		std::string key = st.hasStorageKey ? (st.generatorAccessUnlocked ? "Key G-3: Used" : "Key G-3: Collected") : "Key G-3: Not found";
+		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 22), st.hasStorageKey && !st.generatorAccessUnlocked ? GREEN32 : (st.hasStorageKey ? WHITE : GREY), key.c_str());
 
-		std::string note = st.hasReadNote ? "Note: Read" : "Note: -";
-		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 46), st.hasReadNote ? WHITE : GREY, note.c_str());
+		std::string power = st.generatorActivated ? "Power: RESTORED" : "Power: Emergency only";
+		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 46), st.generatorActivated ? GREEN32 : GREY, power.c_str());
 
-		std::string code = st.knowsExitCode ? "Exit code: " + game.puzzles().exitCode() : "Exit code: ????";
-		if (st.exitUnlocked) code = "Exit: UNLOCKED";
-		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 70), st.exitUnlocked ? GREEN32 : (st.knowsExitCode ? AMBER32 : GREY), code.c_str());
+		const PuzzleManager& pz = game.puzzles();
+		std::string p1 = st.knowsCodePart1 ? pz.exitCodePart1() : "??";
+		std::string p2 = st.knowsCodePart2 ? pz.exitCodePart2() : "??";
+		std::string code = "Exit code: " + p1 + p2;
+		bool full = st.knowsCodePart1 && st.knowsCodePart2;
+		if (st.exitDoorUnlocked) code = "Exit: UNLOCKED";
+		shadowText(dl, bodyFont, 19.0f, ImVec2(x, y + 70), st.exitDoorUnlocked ? GREEN32 : (full ? AMBER32 : (st.knowsCodePart1 || st.knowsCodePart2 ? WHITE : GREY)), code.c_str());
 	}
 
 	// ---- messages (stacked above the prompt) ---------------------------------------------------
@@ -323,7 +333,7 @@ void GameUI::drawHUD(Game& game) {
 
 	// torch hint
 	if (!game.settings().torchOn && playing)
-		shadowText(dl, smallFont, 15.0f, ImVec2(24, 70), GREY, "Torch off (F)");
+		shadowText(dl, smallFont, 15.0f, ImVec2(24, 88), GREY, "Torch off (F)");
 }
 
 // =========================================================================== keypad
@@ -359,7 +369,7 @@ void GameUI::drawKeypad(Game& game) {
 	ImGui::PushFont(smallFont);
 	ImGui::TextColored(AMBER, "SECURITY");
 	ImGui::SameLine(ImGui::GetContentRegionAvail().x - 70.0f);
-	ImGui::TextDisabled(cabinet ? "CABINET" : "EXIT B3");
+	ImGui::TextDisabled(cabinet ? "STORAGE" : "EXIT B3");
 	ImGui::PopFont();
 
 	// display: four digit slots
@@ -502,12 +512,13 @@ void GameUI::drawVictory(Game& game) {
 	ImGui::Spacing();
 	ImGui::Text("Time:            %s", formatTime(st.elapsed).c_str());
 	ImGui::Text("Wrong codes:     %d", st.wrongCodes);
+	ImGui::Text("Breaker trips:   %d", st.wrongSequences);
 	if (st.timed)
 		ImGui::Text("Time to spare:   %s", formatTime(st.timeRemaining()).c_str());
 	ImGui::Spacing();
 
 	const float bw = 396.0f;
-	if (bigButton("PLAY AGAIN (new codes)", bw)) game.startNewGame();
+	if (bigButton("PLAY AGAIN", bw)) game.startNewGame();
 	if (bigButton("MAIN MENU", bw)) game.quitToMenu();
 	if (bigButton("QUIT", bw)) game.quitGame();
 	ImGui::End();
@@ -548,8 +559,12 @@ void GameUI::drawDebug(Game& game) {
 	ImGui::Text("feet  %.2f %.2f %.2f", p.feet.x, p.feet.y, p.feet.z);
 	ImGui::Text("props %d   colliders %d", (int)game.level().props.size(), (int)game.level().colliders.size());
 	ImGui::Separator();
-	ImGui::Text("note %d  board %d  cabinet %d  key %d", st.hasReadNote, st.hasInspectedBoard, st.cabinetUnlocked, st.hasKey);
-	ImGui::Text("box %d  card %d  exit %d  door open %d", st.boxOpened, st.knowsExitCode, st.exitUnlocked, game.exitDoorOpen());
+	ImGui::Text("room: %s", game.location().c_str());
+	ImGui::Text("1 note %d  door %d  part1 %d", st.hasReadNote, st.securityDoorUnlocked, st.knowsCodePart1);
+	ImGui::Text("2 board %d  cabinet %d  key %d", st.hasInspectedBoard, st.storageCabinetUnlocked, st.hasStorageKey);
+	ImGui::Text("3 panel %d  switches %d%d%d (%d)  generator %d  part2 %d", st.generatorAccessUnlocked,
+		st.switchOn[0], st.switchOn[1], st.switchOn[2], st.switchesInSequence, st.generatorActivated, st.knowsCodePart2);
+	ImGui::Text("4 power %d  exit %d  door open %d", st.exitPowerEnabled, st.exitDoorUnlocked, game.exitDoorOpen());
 	ImGui::Text("codes: cabinet %s  exit %s", game.puzzles().cabinetCode().c_str(), game.puzzles().exitCode().c_str());
 	ImGui::Separator();
 	GameSettings& s = game.settings();

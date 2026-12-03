@@ -10,7 +10,8 @@
 class Door;
 
 /*
-	The key inside the cabinet. Collecting it updates the inventory (GameState::hasKey)
+	The generator key inside the storage cabinet. Collecting it updates the inventory
+	(GameState::hasStorageKey)
 	and removes it from the world in the same step, so the two can never disagree.
 */
 class Key : public Interactable {

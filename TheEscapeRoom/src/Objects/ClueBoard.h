@@ -4,7 +4,7 @@
 #include "../Interaction/Interactable.h"
 
 /*
-	Wall-mounted board (area D) with four rows of coloured indicator lights.
+	Wall-mounted board in the storage room with four rows of coloured indicator lights.
 	The number of lights in each row, top to bottom, is the cabinet combination.
 	The clue is the geometry itself, so there is no tiny text to squint at.
 */

@@ -1,6 +1,8 @@
 #ifndef ESCAPE_GAMECONTEXT_H
 #define ESCAPE_GAMECONTEXT_H
 
+#include <glm/glm.hpp>
+
 #include <string>
 #include <vector>
 
@@ -23,7 +25,16 @@ struct UIRequests {
 	std::string readableTitle;
 	std::string readableBody;
 
+	// full-screen colour flash (feedback for a solved / failed step)
+	float flashAmount = 0.0f;
+	glm::vec3 flashColour = glm::vec3(1.0f);
+
 	void message(const std::string& text) { messages.push_back(text); }
+
+	void flash(const glm::vec3& colour, float amount) {
+		flashColour = colour;
+		flashAmount = amount;
+	}
 
 	void keypad(KeypadTarget target) {
 		openKeypad = true;
@@ -40,6 +51,7 @@ struct UIRequests {
 		messages.clear();
 		openKeypad = false;
 		openReadable = false;
+		flashAmount = 0.0f;
 	}
 };
 

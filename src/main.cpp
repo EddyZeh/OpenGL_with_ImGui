@@ -140,9 +140,9 @@ int main() {
 		objects.spheres.sphereInstances.push_back({ spheresPos[i], spheresSizes[i] });
 	}
 
-	objects.addModel(glm::vec3(2.0f, 1.5f, -1.0f), glm::vec3(0.01f), true,
+	objects.addModel(glm::vec3(2.0f, 1.5f, -1.0f), glm::vec3(0.006f), true,
 		ResourceManager::getModelPath("m4a1/scene.gltf"));
-	objects.addModel(glm::vec3(2.0f, 1.5f, 0.0f), glm::vec3(0.01f), false,
+	objects.addModel(glm::vec3(2.0f, 1.5f, 0.0f), glm::vec3(0.006f), false,
 		ResourceManager::getModelPath("lotr_troll/scene.gltf"));
 
 	DirLight sun;

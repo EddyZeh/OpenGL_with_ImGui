@@ -19,7 +19,7 @@
 
 struct GameSettings {
 	bool timed = false;
-	int timeLimitMinutes = 8;
+	int timeLimitMinutes = 12;
 	float mouseSensitivity = 0.10f;
 	bool invertY = false;
 	bool headBob = true;
@@ -77,6 +77,8 @@ public:
 	const std::string& readableTitle() const { return readTitle; }
 	const std::string& readableBody() const { return readBody; }
 	std::string objective() const;
+	std::string location() const { return world.roomAt(thePlayer.feet); }
+	float powerLevel() const;		// 0 = emergency lighting, 1 = generator running (with a start-up stutter)
 	float screenTime() const { return screenTimer; }
 	float fps() const { return smoothedFps; }
 	int drawCalls() const { return renderer.drawCalls(); }
@@ -118,7 +120,11 @@ private:
 	float flash = 0.0f;
 	glm::vec3 flashColour = glm::vec3(1.0f, 0.0f, 0.0f);
 	float exitFade = 0.0f;
+	float powerTimer = 0.0f;		// seconds since the generator started
 
+	// The engine's Scene::init() disables the cursor, so the real cursor mode is unknown until
+	// updateCursor() sets it once. Without this the main menu started with a hidden cursor.
+	bool cursorModeApplied = false;
 	bool cursorCaptured = false;
 	int lookSuppressFrames = 0;
 	bool padInteractWasDown = false;

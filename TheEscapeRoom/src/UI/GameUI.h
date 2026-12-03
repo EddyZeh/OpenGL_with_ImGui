@@ -7,7 +7,7 @@ class Game;
 
 /*
 	All of the game's UI, drawn with Dear ImGui (the engine's front end):
-	main menu, HUD (crosshair, prompt, objective, inventory, timer, messages),
+	main menu, HUD (crosshair, prompt, objective, location, inventory, timer, messages),
 	keypad, note reader, pause menu, victory / game over screens and a debug panel.
 */
 class GameUI {

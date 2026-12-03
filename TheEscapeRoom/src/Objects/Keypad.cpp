@@ -73,6 +73,12 @@ CodeResult Keypad::submit(const PuzzleManager& puzzles, GameState& state) {
 		feedbackKind = Feedback::Denied;
 		text = "ENTER 4 DIGITS";
 		break;
+
+	case CodeResult::NoPower:
+		feedbackKind = Feedback::Denied;
+		text = "NO POWER";
+		digits.clear();
+		break;
 	}
 	return result;
 }
@@ -98,14 +104,20 @@ ExitKeypadPanel::ExitKeypadPanel(const Collision::AABB& box, int screenProp)
 	: Interactable("exit_keypad"), box(box.withMinThickness(0.15f)), screenProp(screenProp) {}
 
 std::string ExitKeypadPanel::prompt(const GameContext& ctx) const {
-	if (ctx.state.exitUnlocked)
+	if (ctx.state.exitDoorUnlocked)
 		return "Keypad: ACCESS GRANTED";
+	if (!ctx.puzzles.isExitKeypadPowered(ctx.state))
+		return "Press E to inspect the exit keypad";
 	return "Press E to use the exit keypad";
 }
 
 void ExitKeypadPanel::interact(GameContext& ctx) {
-	if (ctx.state.exitUnlocked) {
-		ctx.ui.message("The door is unlocked.");
+	if (ctx.state.exitDoorUnlocked) {
+		ctx.ui.message("The exit door is unlocked.");
+		return;
+	}
+	if (!ctx.puzzles.isExitKeypadPowered(ctx.state)) {
+		ctx.ui.message("The keypad is dead. No power reaches it - the generator must be down.");
 		return;
 	}
 	ctx.ui.keypad(KeypadTarget::Exit);
@@ -121,7 +133,10 @@ void ExitKeypadPanel::update(float dt, GameContext& ctx) {
 		return;
 
 	Surface& s = ctx.level.props[screenProp].surface;
-	if (ctx.state.exitUnlocked) {
+	if (!ctx.puzzles.isExitKeypadPowered(ctx.state)) {
+		s = Surface::colour(glm::vec3(0.03f, 0.03f, 0.035f), 0.6f, 64.0f);	// dead screen
+	}
+	else if (ctx.state.exitDoorUnlocked) {
 		s = Surface::glow(glm::vec3(0.1f, 1.0f, 0.35f), 1.3f);
 	}
 	else {

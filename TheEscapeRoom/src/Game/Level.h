@@ -3,9 +3,11 @@
 
 #include <glm/glm.hpp>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "physics/collision.hpp"	// engine
@@ -15,9 +17,10 @@
 #include "../Objects/Door.h"
 
 class PuzzleManager;
+class FacilityDoor;
 
 /*
-	The level: what is in the room and where.
+	The level: the four connected rooms of the facility and everything in them.
 
 	It is pure data + game objects (no OpenGL calls), built in C++ from primitives.
 	The renderer reads `props`, `lights` and `modelSlots`; the player collides against
@@ -34,6 +37,7 @@ struct Collider {
 enum class Flicker {
 	None,
 	Fluorescent,	// occasional dropouts
+	Failing,		// a tube on its last legs: frequent dropouts
 	Pulse			// slow emergency-light pulse
 };
 
@@ -46,6 +50,16 @@ struct LevelLight {
 	bool castsShadow = false;
 	Flicker flicker = Flicker::None;
 	int fixtureProp = -1;		// emissive prop dimmed together with the light
+
+	// Lights wired to the generator use the "off" values until power is restored.
+	bool powered = false;
+	glm::vec3 offAmbient = glm::vec3(0.0f);
+	glm::vec3 offDiffuse = glm::vec3(0.0f);
+	Flicker offFlicker = Flicker::None;
+
+	// The light only reaches fragments inside this box (its room), so lights without a
+	// shadow map do not bleed through walls into the neighbouring rooms.
+	Collision::AABB region = Collision::AABB(glm::vec3(-1000.0f), glm::vec3(1000.0f));
 };
 
 // A placeholder group that has been swapped for an imported model.
@@ -56,18 +70,27 @@ struct ModelSlot {
 	bool noTex = false;			// true: use the model's material colours instead of textures
 };
 
+// A named area, used for the HUD location label
+struct RoomInfo {
+	std::string name;
+	Collision::AABB area;
+};
+
 class Level {
 public:
 	Level() = default;
 	Level(const Level&) = delete;
 	Level& operator=(const Level&) = delete;
 
-	// Clears everything and builds the escape room for the given puzzle.
+	// Clears everything and builds the facility for the given puzzle data.
 	void build(const PuzzleManager& puzzles);
 	void clear();
 
 	// Advance doors / animations
 	void update(float dt);
+
+	// Name of the room containing a point ("" in a doorway / outside)
+	std::string roomAt(const glm::vec3& p) const;
 
 	// ---- construction helpers -------------------------------------------------------
 	int addProp(const std::string& group, Shape shape, const glm::mat4& transform,
@@ -78,6 +101,12 @@ public:
 	int addSolidBox(const std::string& group, const glm::vec3& lo, const glm::vec3& hi,
 		const Surface& surface, bool blocksView = false);
 
+	// a prop placed relative to its group's anchor (so a model can replace the group 1:1)
+	int addLocalProp(const std::string& group, Shape shape, const glm::mat4& local,
+		const Surface& surface, bool castsShadow = true);
+	// a solid box given in the group's anchor space; the collider is its world AABB
+	void addLocalCollider(const std::string& group, const glm::vec3& lo, const glm::vec3& hi);
+
 	Door& addDoor(std::unique_ptr<Door> door);
 
 	template <class T, class... Args>
@@ -87,8 +116,8 @@ public:
 	}
 
 	// ---- placeholder -> model replacement --------------------------------------------
-	// Every placeholder group has an anchor (its placement in the room). An imported model is
-	// drawn at anchor * local, and the group's primitives are hidden.
+	// Every placeholder group has an anchor (its placement in the level). An imported model is
+	// drawn at anchor * local, and the group's primitives are hidden (only if the model loads).
 	void setAnchor(const std::string& group, const glm::mat4& anchor);
 	glm::mat4 anchor(const std::string& group) const;
 	void replaceWithModel(const std::string& group, const std::string& modelPath,
@@ -102,6 +131,7 @@ public:
 	std::vector<ModelSlot> modelSlots;
 	std::vector<std::unique_ptr<Interactable>> interactables;
 	std::vector<std::unique_ptr<Door>> doors;
+	std::vector<RoomInfo> rooms;
 
 	glm::vec3 playerSpawn = glm::vec3(0.0f);
 	float spawnYaw = -90.0f;		// degrees, -90 looks down -Z (north)
@@ -109,23 +139,47 @@ public:
 	Collision::AABB exitZone;		// walking in here after the door opens wins the game
 	Door* exitDoor = nullptr;
 
-	// room extents (inside faces of the walls)
-	static constexpr float ROOM_MIN_X = -6.0f, ROOM_MAX_X = 6.0f;
-	static constexpr float ROOM_MIN_Z = -5.0f, ROOM_MAX_Z = 5.0f;
-	static constexpr float ROOM_HEIGHT = 3.0f;
+	// main menu camera
+	glm::vec3 menuEye = glm::vec3(0.0f, 1.7f, 0.0f);
+	float menuYaw = -90.0f;
+
+	static constexpr float WALL_HEIGHT = 3.0f;
+	static constexpr float WALL_THICKNESS = 0.3f;
+	static constexpr float DOOR_WIDTH = 1.2f;
+	static constexpr float DOOR_HEIGHT = 2.2f;
 
 private:
+	using Gaps = std::vector<std::pair<float, float>>;
+
 	std::map<std::string, glm::mat4> anchors;
 
+	// walls on a centre line, with doorway gaps (a lintel is added above each gap)
+	void wallAlongX(float z, float x0, float x1, const Gaps& gaps);
+	void wallAlongZ(float x, float z0, float z1, const Gaps& gaps);
+	void doorFrame(const glm::vec3& a, bool alongZ);
+
+	// a hinged room door + its interactable; `a` is the doorway start on the wall centre line
+	FacilityDoor& addRoomDoor(const std::string& group, const glm::vec3& a, bool alongZ, float openAngle,
+		const std::string& name, std::function<bool(const GameContext&)> unlocked,
+		const std::string& lockedMessage, const std::string& openMessage, bool exitStyle = false);
+
+	void addCeilingLamp(const std::string& group, const glm::vec3& centre, bool alongX, LevelLight light,
+		float offFixtureGlow);
+
+	// reusable furniture with an imported-model replacement
+	void placeChair(const std::string& group, const glm::vec3& pos, float yawDegrees);
+	void placeCart(const std::string& group, const glm::vec3& pos, float yawDegrees);
+	void placeJerrycan(const std::string& group, const glm::vec3& pos, float yawDegrees);
+	void placeOilTin(const std::string& group, const glm::vec3& pos, float yawDegrees);
+	void placeBroom(const std::string& group, const glm::vec3& pos, float yawDegrees);
+	void placeCrates(const std::string& group, const glm::vec3& corner, float xDir, float zDir);
+
 	void buildShell();
-	void buildDesk();
-	void buildCabinet();
-	void buildTable();
-	void buildClueBoard(const PuzzleManager& puzzles);
-	void buildExit();
-	void buildDecor();
-	void buildLights();
-	void applyModelReplacements();
+	void buildSecurityRoom();
+	void buildHallway();
+	void buildStorageRoom(const PuzzleManager& puzzles);
+	void buildGeneratorRoom(const PuzzleManager& puzzles);
+	void buildExitRoom(const PuzzleManager& puzzles);
 };
 
 #endif // !ESCAPE_LEVEL_H

@@ -8,6 +8,7 @@
       - highlight (pulsing tint on the object the player is aiming at)
       - unlit mode (debug collider wireframes)
       - per point light shadow switch
+      - per point light region box (a room's light stops at its walls)
       - shadow samplers indexed with constants only (portable to strict GLSL 3.30 drivers)
 */
 out vec4 FragColor;
@@ -54,6 +55,9 @@ uniform PointLight pointLights[MAX_POINT_LIGHTS];
 uniform int noPointLights;
 uniform samplerCube pointDepthMaps[MAX_POINT_LIGHTS];
 uniform bool pointCastsShadow[MAX_POINT_LIGHTS];
+// each point light only reaches its own room (no light bleeding through walls)
+uniform vec3 pointRegionMin[MAX_POINT_LIGHTS];
+uniform vec3 pointRegionMax[MAX_POINT_LIGHTS];
 
 #define MAX_SPOT_LIGHTS 4
 struct SpotLight{
@@ -176,6 +180,9 @@ vec3 DirLightCalculation(vec3 norm, vec3 viewDir, vec3 diffuseColor, vec3 specul
 }
 
 vec3 PointLightCalc(int i, vec3 norm, vec3 viewDir, vec3 diffuseColor, vec3 specularColor){
+    if(any(lessThan(fs_in.FragPos, pointRegionMin[i])) || any(greaterThan(fs_in.FragPos, pointRegionMax[i])))
+        return vec3(0.0);
+
     vec3 toLight = pointLights[i].position - fs_in.FragPos;
     float dist = length(toLight);
     vec3 lightDir = toLight / dist;
