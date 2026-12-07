@@ -2,9 +2,9 @@
 
 A 3D graphics engine written from scratch in **C++ and OpenGL 3.3**, with **Dear ImGui** built in, and **The Escape Room**, a first-person puzzle game built on top of it.
 
-<!-- Add a screenshot or GIF here, e.g.:
-![The Escape Room](docs/screenshots/escape-room.png)
--->
+| Main menu | In game: the security room |
+|---|---|
+| ![The Escape Room main menu, with the security room slowly panning behind it](docs/screenshots/main-menu.png) | ![The start of a round in the security room, with the objective, timer, inventory and hint messages on screen](docs/screenshots/security-room.png) |
 
 > You wake up in the security room of a sealed underground facility. The power is out.
 > Explore four connected rooms, piece together the clues, restore the power and find the way out.
