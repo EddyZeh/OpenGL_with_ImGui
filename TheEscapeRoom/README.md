@@ -17,7 +17,6 @@ A 3D graphics engine written from scratch in **C++ and OpenGL 3.3**, with **Dear
 |---|---|
 | [`src/`](src) | **Graphics Engine**: the renderer, plus a sandbox scene for trying out its features |
 | [`TheEscapeRoom/`](TheEscapeRoom) | **The Escape Room**: a first-person puzzle game built on the engine ([full README](TheEscapeRoom/README.md)) |
-| [`the_escape_room_recommended_design.md`](the_escape_room_recommended_design.md) | The game design document: level layout, puzzles and scope |
 
 Both projects are in one Visual Studio solution, `Graphics Engine.sln`. The game compiles the engine's source files directly, so a fix to the engine applies to both.
 
@@ -141,7 +140,6 @@ A post-build step copies the shaders, fonts, textures and models next to the exe
 
 ```
 ├── Graphics Engine.sln
-├── the_escape_room_recommended_design.md   Game design document
 ├── src/                                    Graphics Engine
 │   ├── graphics/       Camera, Shader, Mesh, Model, lights, shadows, cubemap, post-processing
 │   ├── io/             Keyboard, Mouse, Joystick
